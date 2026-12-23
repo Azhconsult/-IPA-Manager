@@ -1,0 +1,50 @@
+name: Windows build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: majd/ipatool
+          ref: v2.8.3
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: upstream/go.mod
+          cache-dependency-path: upstream/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build pinned IPATool bridge
+        shell: pwsh
+        run: |
+          Copy-Item bridge/main.go upstream/main.go -Force
+          Push-Location upstream
+          go build -trimpath -o ../ipatool-bridge.exe .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+          '["--version"]' | .\ipatool-bridge.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Tests
+        run: python -m unittest discover -s tests -v
+      - name: Package Windows app
+        shell: pwsh
+        run: |
+          python -m pip install pyinstaller==6.16.0
+          python -m PyInstaller --noconfirm --clean --windowed --onedir --name IPAManager --add-binary 'ipatool-bridge.exe;.' --add-data 'upstream/LICENSE;upstream' app.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item README.md dist/IPAManager/README.md
+          Copy-Item upstream/LICENSE dist/IPAManager/IPATool-LICENSE.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPA-Manager-Windows-x64
+          path: dist/IPAManager/
+          if-no-files-found: error
